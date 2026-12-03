@@ -1304,18 +1304,35 @@ export class NativeSecretsVaultEngine {
   public getStats() {
     const paths = Object.values(this.state.secrets);
     let totalVersions = 0;
-    let totalKeys = 0;
+    let kvPathsCount = 0;
+    let kvSecretKeysCount = 0;
+    let browserLoginsCount = 0;
+
     for (const p of paths) {
       totalVersions += Object.keys(p.versions).length;
       const cur = p.versions[p.currentVersion];
-      if (cur) totalKeys += cur.keyCount;
+      if (!cur || cur.destroyed) continue;
+
+      if (/^winome\/[^/]+\/logins\/.+$/.test(p.path)) {
+        browserLoginsCount += 1;
+      } else {
+        kvPathsCount += 1;
+        kvSecretKeysCount += cur.keyCount;
+      }
     }
+
+    const totalPaths = kvPathsCount + browserLoginsCount;
     const chain = this.audit.verifyChain();
     return {
       initialized: this.state.initialized,
       sealed: this.isSealed(),
-      secretPathsTotal: paths.length,
-      secretKeysTotal: totalKeys,
+      kvPathsCount,
+      kvSecretKeysCount,
+      browserLoginsCount,
+      totalPaths,
+      totalKeys: kvSecretKeysCount,
+      secretPathsTotal: totalPaths,
+      secretKeysTotal: kvSecretKeysCount,
       secretVersionsTotal: totalVersions,
       tokensTotal: Object.keys(this.state.tokens).length,
       auditEntriesTotal: chain.totalEntries,

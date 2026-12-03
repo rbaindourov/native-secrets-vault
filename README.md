@@ -59,7 +59,11 @@ npm start
 ./bin/nsv.js kv get cms/prod
 ./bin/nsv.js sync-env ./.env --paths=cms/prod
 
-# 6. Verify SHA-256 audit chain integrity
+# 6. Audit or batch-ingest cluster infrastructure & .local Winome browser secrets
+npm run audit:infra
+npm run ingest:infra
+
+# 7. Verify SHA-256 audit chain integrity
 ./bin/nsv.js audit verify
 ```
 

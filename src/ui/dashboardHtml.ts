@@ -96,7 +96,7 @@ export function renderVaultDashboardHtml(): string {
     .container { max-width: 1400px; margin: 20px auto; padding: 0 20px 48px; }
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
       gap: 14px;
       margin-bottom: 18px;
     }
@@ -276,7 +276,12 @@ export function renderVaultDashboardHtml(): string {
         <div class="stat-value" id="stSeal">Checking...</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Saved Logins</div>
+        <div class="stat-label" id="lblKvKeys">KV Secret Keys</div>
+        <div class="stat-value" id="stKvKeys">-</div>
+        <div class="muted" id="stKvSub" style="font-size:0.74rem;margin-top:3px;">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label" id="lblLogins">Saved Browser Logins</div>
         <div class="stat-value" id="stLogins">-</div>
       </div>
       <div class="stat-card">
@@ -288,8 +293,9 @@ export function renderVaultDashboardHtml(): string {
         <div class="stat-value" id="stForms">-</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Secret Namespaces</div>
+        <div class="stat-label">KV Namespaces</div>
         <div class="stat-value" id="stPaths">-</div>
+        <div class="muted" id="stTotalPathsSub" style="font-size:0.74rem;margin-top:3px;">-</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">SHA-256 Audit Chain</div>
@@ -517,7 +523,14 @@ export function renderVaultDashboardHtml(): string {
       state.revealedIds.clear();
       document.getElementById('pmUnlockPanel').classList.remove('hidden');
       document.getElementById('pmMainPanel').classList.add('hidden');
-      document.getElementById('stLogins').textContent = '-';
+      document.getElementById('stLogins').textContent =
+        state.lastStatus && state.lastStatus.browserLoginsCount !== undefined
+          ? state.lastStatus.browserLoginsCount
+          : '-';
+      document.getElementById('lblLogins').textContent =
+        state.lastStatus && state.lastStatus.browserLoginsCount !== undefined
+          ? 'Saved Browser Logins (' + state.lastStatus.browserLoginsCount + ')'
+          : 'Saved Browser Logins';
       document.getElementById('stPasskeys').textContent = '-';
       document.getElementById('stForms').textContent = '-';
       document.getElementById('pathsList').innerHTML = '<small class="muted">Locked. Unlock above.</small>';
@@ -577,10 +590,21 @@ export function renderVaultDashboardHtml(): string {
       try {
         var res = await fetch('/api/v1/status');
         var st = await res.json();
+        state.lastStatus = st;
+        var kvKeys = st.kvSecretKeysCount !== undefined ? st.kvSecretKeysCount : st.totalKeys;
+        var kvPaths = st.kvPathsCount !== undefined ? st.kvPathsCount : st.secretPathsTotal;
+        var bLogins = st.browserLoginsCount !== undefined ? st.browserLoginsCount : 0;
+        var tPaths = st.totalPaths !== undefined ? st.totalPaths : st.secretPathsTotal;
         document.getElementById('stSeal').innerHTML = st.sealed
           ? '<span class="badge-err">SEALED</span>'
           : '<span class="badge-ok">UNSEALED</span>';
-        document.getElementById('stPaths').textContent = st.secretPathsTotal;
+        document.getElementById('lblKvKeys').textContent = 'KV Secret Keys (' + kvKeys + ')';
+        document.getElementById('stKvKeys').textContent = kvKeys;
+        document.getElementById('stKvSub').textContent = kvPaths + ' KV paths';
+        document.getElementById('lblLogins').textContent = 'Saved Browser Logins (' + bLogins + ')';
+        document.getElementById('stLogins').textContent = bLogins;
+        document.getElementById('stPaths').textContent = kvPaths;
+        document.getElementById('stTotalPathsSub').textContent = tPaths + ' total paths';
         document.getElementById('stAudit').innerHTML = st.auditChainValid
           ? '<span class="badge-ok">VERIFIED (' + st.auditEntriesTotal + ')</span>'
           : '<span class="badge-err">TAMPERED</span>';
@@ -654,6 +678,7 @@ export function renderVaultDashboardHtml(): string {
       document.getElementById('pmUnlockPanel').classList.add('hidden');
       document.getElementById('pmMainPanel').classList.remove('hidden');
       document.getElementById('pmSessionMeta').textContent = '• User ' + targetUid;
+      document.getElementById('lblLogins').textContent = 'Saved Browser Logins (' + state.logins.length + ')';
       document.getElementById('stLogins').textContent = state.logins.length;
       document.getElementById('stPasskeys').textContent = state.passkeys.length;
       document.getElementById('stForms').textContent = state.sensitiveForms.length;

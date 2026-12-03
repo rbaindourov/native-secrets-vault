@@ -9,6 +9,7 @@ import {
   encryptWithContext,
   decryptWithContext,
   NativeSecretsVaultEngine,
+  BrowserVaultService,
   mergeEnvLossless,
   createVaultServer
 } from '../src';
@@ -172,10 +173,35 @@ describe('Native Secrets Vault — Cryptographic & Integration Test Suite', () =
       const token = init.data.root_token;
 
       const write = await reqJson('POST', '/v1/secret/data/oauth/prod', {
-        data: { GITHUB_CLIENT_ID: 'gh_123' }
+        data: { GITHUB_CLIENT_ID: 'gh_123', GITHUB_CLIENT_SECRET: 'sec_456' }
       }, token);
       expect(write.status).toBe(200);
       expect(write.data.data.version).toBe(1);
+
+      const loginWrite = await reqJson(
+        'POST',
+        '/api/v1/browser/operator/logins',
+        {
+          origin: 'http://cockpit.local',
+          username: 'admin@example.com',
+          password: 'test-password',
+          totpSecret: 'JBSWY3DPEHPK3PXP',
+          formAction: 'http://cockpit.local/login',
+          notes: 'cockpit test login'
+        },
+        token
+      );
+      expect(loginWrite.status).toBe(200);
+
+      const statusRes = await reqJson('GET', '/api/v1/status');
+      expect(statusRes.status).toBe(200);
+      expect(statusRes.data.kvPathsCount).toBe(1);
+      expect(statusRes.data.kvSecretKeysCount).toBe(2);
+      expect(statusRes.data.browserLoginsCount).toBe(1);
+      expect(statusRes.data.totalPaths).toBe(2);
+      expect(statusRes.data.totalKeys).toBe(2);
+      expect(statusRes.data.secretPathsTotal).toBe(2);
+      expect(statusRes.data.secretKeysTotal).toBe(2);
 
       const read = await reqJson('GET', '/v1/secret/data/oauth/prod', undefined, token);
       expect(read.status).toBe(200);
@@ -184,11 +210,17 @@ describe('Native Secrets Vault — Cryptographic & Integration Test Suite', () =
       const metrics = await reqJson('GET', '/metrics');
       expect(metrics.status).toBe(200);
       expect(String(metrics.data)).toContain('vault_sealed 0');
+      expect(String(metrics.data)).toContain('vault_kv_paths_total 1');
+      expect(String(metrics.data)).toContain('vault_secrets_total 2');
+      expect(String(metrics.data)).toContain('vault_browser_logins_total 1');
+      expect(String(metrics.data)).toContain('vault_secret_paths_total 2');
       expect(String(metrics.data)).toContain('vault_audit_chain_valid 1');
 
       const ui = await reqJson('GET', '/ui');
       expect(ui.status).toBe(200);
       expect(String(ui.data)).toContain('Native Secrets Vault');
+      expect(String(ui.data)).toContain('KV Secret Keys');
+      expect(String(ui.data)).toContain('Saved Browser Logins');
       const scriptMatch = String(ui.data).match(/<script>([\s\S]*?)<\/script>/);
       expect(scriptMatch).not.toBeNull();
       // Validate inline dashboard script compiles cleanly with zero syntax errors
@@ -196,5 +228,76 @@ describe('Native Secrets Vault — Cryptographic & Integration Test Suite', () =
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('counts a 12-field BrowserLoginRecord as browserLoginsCount +1 and kvSecretKeysCount +0 without metadata field inflation', () => {
+    const engine = new NativeSecretsVaultEngine(tmpDir);
+    const { root_token: rootToken } = engine.init({ secretShares: 3, secretThreshold: 2 });
+    const browserSvc = new BrowserVaultService(engine);
+
+    // 1. Write an explicit 12-field BrowserLoginRecord under winome/<userId>/logins/<id>
+    const twelveFieldLoginRecord = {
+      id: 'cred_12field_record',
+      origin: 'http://cockpit.local',
+      registrableDomain: 'cockpit.local',
+      signonRealm: 'http://cockpit.local',
+      username: 'operator@cockpit.local',
+      password: 'vault-test-password',
+      totpSecret: 'JBSWY3DPEHPK3PXP',
+      formAction: 'http://cockpit.local/login',
+      urls: ['http://cockpit.local/login'],
+      notes: '12-field login test',
+      createdAt: '2026-12-03T00:00:00.000Z',
+      updatedAt: '2026-12-03T00:00:00.000Z'
+    };
+    expect(Object.keys(twelveFieldLoginRecord)).toHaveLength(12);
+
+    const meta = engine.putSecret(
+      rootToken,
+      'winome/user_alpha/logins/cred_12field_record',
+      twelveFieldLoginRecord
+    );
+    expect(meta.key_count).toBe(12);
+
+    const statsAfterLogin = engine.getStats();
+    expect(statsAfterLogin.browserLoginsCount).toBe(1);
+    expect(statsAfterLogin.kvPathsCount).toBe(0);
+    expect(statsAfterLogin.kvSecretKeysCount).toBe(0);
+    expect(statsAfterLogin.totalPaths).toBe(1);
+    expect(statsAfterLogin.totalKeys).toBe(0);
+    expect(statsAfterLogin.secretKeysTotal).toBe(0);
+
+    // 2. Add a second login via BrowserVaultService + a 3-key KV v2 secret path
+    browserSvc.upsertLogin(rootToken, 'user_alpha', {
+      origin: 'http://admin.local',
+      username: 'operator@admin.local',
+      password: 'admin-test-password',
+      totpSecret: 'JBSWY3DPEHPK3PXP',
+      formAction: 'http://admin.local/login',
+      notes: 'second 12-field login'
+    });
+    engine.putSecret(rootToken, 'cms/prod', {
+      JWT_SECRET: 'jwt_val',
+      SESSION_SECRET: 'sess_val',
+      COOKIE_SECRET: 'cookie_val'
+    });
+
+    const statsCombined = engine.getStats();
+    expect(statsCombined.browserLoginsCount).toBe(2);
+    expect(statsCombined.kvPathsCount).toBe(1);
+    expect(statsCombined.kvSecretKeysCount).toBe(3);
+    expect(statsCombined.totalPaths).toBe(3);
+    expect(statsCombined.totalKeys).toBe(3);
+    expect(statsCombined.secretPathsTotal).toBe(3);
+    expect(statsCombined.secretKeysTotal).toBe(3);
+
+    // 3. Deleting a browser login decrements browserLoginsCount and totalPaths cleanly
+    engine.deleteSecret(rootToken, 'winome/user_alpha/logins/cred_12field_record');
+    const statsAfterDelete = engine.getStats();
+    expect(statsAfterDelete.browserLoginsCount).toBe(1);
+    expect(statsAfterDelete.kvPathsCount).toBe(1);
+    expect(statsAfterDelete.kvSecretKeysCount).toBe(3);
+    expect(statsAfterDelete.totalPaths).toBe(2);
+    expect(statsAfterDelete.totalKeys).toBe(3);
   });
 });

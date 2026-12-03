@@ -202,6 +202,30 @@ describe('Smart Ingest, SHA-256 Deduplication & maxVersions Pruning', () => {
     expect(res2.status).toBe(200);
     expect(res2.body.mutated).toBe(0);
     expect(res2.body.skippedUnchanged).toBe(5);
+
+    // Extended infrastructure namespace auto-classification (awin, cloudflare-dns, mail, databases, orders-backend, mcp)
+    const infraDotenv = [
+      'AWIN_DATAFEED_API_KEY=awin_key_1',
+      'CLOUDFLARE_API_STATUS=self_hosted_bind9',
+      'POSTFIX_SASL_BACKEND=dovecot',
+      'MYSQL_ROOT_PASSWORD=mysql_secret_1',
+      'ORDERS_BACKEND_URL=http://orders.local',
+      'OBS_WEBSOCKET_PASSWORD=obs_secret_1'
+    ].join('\n');
+    const res3 = await httpRequest(port, 'POST', '/api/v1/ingest/smart', {
+      body: { format: 'dotenv', payload: infraDotenv },
+      token: rootToken
+    });
+    expect(res3.status).toBe(200);
+    expect(res3.body.mutated).toBe(6);
+    expect(res3.body.targetPaths).toEqual([
+      'awin/prod',
+      'cloudflare-dns/prod',
+      'databases/prod',
+      'mail/prod',
+      'mcp/prod',
+      'orders-backend/prod'
+    ]);
   });
 
   it('enforces maxVersions pruning (5 for auth-tokens, 20 for standard KV paths)', async () => {

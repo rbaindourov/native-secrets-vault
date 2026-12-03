@@ -12,6 +12,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "cli": "node bin/nsv.js",
+    "audit:infra": "node scripts/batch_audit_and_ingest_infra.js --audit",
+    "ingest:infra": "node scripts/batch_audit_and_ingest_infra.js",
     "test": "jest --runInBand"
   },
   "keywords": [

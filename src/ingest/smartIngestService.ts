@@ -86,6 +86,12 @@ export function classifyEnvKeyNamespace(rawKey: string, overrideTargetPath?: str
     return EXACT_ENV_KEY_TO_PATH[key];
   }
   if (/^(R7000_|ROUTER_)/.test(key)) return 'infra/r7000';
+  if (/^(AWIN_)/.test(key)) return 'awin/prod';
+  if (/^(CLOUDFLARE_|CF_API_|GODADDY_)/.test(key)) return 'cloudflare-dns/prod';
+  if (/^(POSTFIX_|DOVECOT_|IMAP_|SMTP_|OPENDKIM_)/.test(key)) return 'mail/prod';
+  if (/^(MYSQL_|MARIADB_|MONGODB_REPLICA_)/.test(key)) return 'databases/prod';
+  if (/^(ORDERS_)/.test(key)) return 'orders-backend/prod';
+  if (/^(OBS_WEBSOCKET_|MCP_|MOLTBOOK_)/.test(key)) return 'mcp/prod';
   if (/^(GITHUB_|LINKEDIN_|OAUTH_)/.test(key)) return 'oauth/prod';
   if (/^(PAYPAL_|STRIPE_|ASC_|X402_)/.test(key)) return 'billing/prod';
   if (/^(RESEND_|CRM_|SMSGATE_|MAKE_|BREVO_|SENDGRID_)/.test(key)) return 'email-crm/prod';

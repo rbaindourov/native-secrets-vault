@@ -100,13 +100,19 @@ async function main() {
   if (cmd === 'status') {
     const seal = await httpRequestJson('GET', '/v1/sys/seal-status');
     const st = await httpRequestJson('GET', '/api/v1/status');
+    const kvKeys = st.kvSecretKeysCount ?? st.totalKeys ?? st.secretKeysTotal ?? 0;
+    const kvPaths = st.kvPathsCount ?? 0;
+    const browserLogins = st.browserLoginsCount ?? 0;
+    const totalPaths = st.totalPaths ?? st.secretPathsTotal ?? 0;
     console.log(`=== Native Secrets Vault Status (${VAULT_ADDR}) ===`);
-    console.log(`Cluster Name     : ${seal.cluster_name}`);
-    console.log(`Initialized      : ${seal.initialized}`);
-    console.log(`Sealed           : ${seal.sealed}`);
-    console.log(`Shamir Threshold : ${seal.t} of ${seal.n} shares`);
-    console.log(`Secret Paths     : ${st.secretPathsTotal} (${st.secretKeysTotal} keys across ${st.secretVersionsTotal} versions)`);
-    console.log(`Audit Chain      : ${st.auditChainValid ? 'VERIFIED' : 'INVALID'} (${st.auditEntriesTotal} entries, head=${st.auditHeadHash.slice(0, 16)}...)`);
+    console.log(`Cluster Name         : ${seal.cluster_name}`);
+    console.log(`Initialized          : ${seal.initialized}`);
+    console.log(`Sealed               : ${seal.sealed}`);
+    console.log(`Shamir Threshold     : ${seal.t} of ${seal.n} shares`);
+    console.log(`KV Secret Keys (${kvKeys}) : ${kvKeys} keys across ${kvPaths} KV paths`);
+    console.log(`Saved Browser Logins (${browserLogins}) : ${browserLogins} logins`);
+    console.log(`Total Vault Paths    : ${totalPaths} (${st.secretVersionsTotal} versions)`);
+    console.log(`Audit Chain          : ${st.auditChainValid ? 'VERIFIED' : 'INVALID'} (${st.auditEntriesTotal} entries, head=${st.auditHeadHash.slice(0, 16)}...)`);
     return;
   }
 
