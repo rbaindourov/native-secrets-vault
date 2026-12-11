@@ -73,6 +73,13 @@ npm run ingest:infra
 
 See [`docs/architecture.md`](docs/architecture.md) for the complete cryptographic specification, API reference, and `systemd` / PM2 production deployment guide.
 
+### Related Production Engineering References (`WebDesigner.LA`)
+
+- [Canary vs. Blue-Green Deployment: Weighted Traffic-Shifting Math, SLO Abort Gates & Rollback Reality](https://webdesigner.la/canary-vs-blue-green-deployment) — How `nsv` supports atomic Blue/Green PM2 and `systemd` releases without leaking `.env` secrets across slots.
+- [Cloud Infrastructure & Web Server Benchmarking: Defeating Coordinated Omission & CPU Steal](https://webdesigner.la/cloud-infrastructure-web-server-benchmarking) — Methodology for measuring real-world bare-metal and cloud tail latency (`p99`/`p99.9`).
+- [Legacy PHP Security Modernization: Upload Isolation, PHP 8.4 AST Hardening & Zero-Trust Strangler Migrations](https://webdesigner.la/legacy-php-security-modernization-architecture-guide) — Migrating legacy PHP and RazorCMS applications off plaintext config files into zero-trust vault-backed runtimes.
+- [Managed Linux Web Hosting](https://webdesigner.la/managed-web-hosting) · [Full-Stack Web Development in Los Angeles, CA](https://webdesigner.la/full-stack-web-development-los-angeles) · [Burbank Software Development Agency](https://webdesigner.la/software-development-agency-burbank)
+
 ## 📄 License
 
 Released under the [MIT License](LICENSE).
