@@ -24,6 +24,7 @@ import { BrowserVaultService, generateTotpCode } from './browser/browserVaultSer
 import { SmartIngestFormat, SmartIngestService } from './ingest/smartIngestService';
 import { formatEnvValue } from './sync/dotenvSync';
 import { renderVaultDashboardHtml } from './ui/dashboardHtml';
+import { ClientHostGuard, ClientHostGuardOptions } from './security/clientHostGuard';
 
 export interface VaultServerOptions {
   dataDir?: string;
@@ -31,6 +32,7 @@ export interface VaultServerOptions {
   port?: number;
   autoUnsealFile?: string;
   usersBackendUrl?: string;
+  hostGuard?: ClientHostGuardOptions;
 }
 
 function extractAuthToken(req: IncomingMessage): string {
@@ -178,6 +180,7 @@ export function createVaultServer(options: VaultServerOptions = {}) {
   const engine = new NativeSecretsVaultEngine(dataDir);
   const browserVault = new BrowserVaultService(engine);
   const smartIngest = new SmartIngestService(engine, browserVault);
+  const hostGuard = new ClientHostGuard(options.hostGuard);
   const startTime = Date.now();
   let httpRequestsTotal = 0;
 
@@ -226,6 +229,17 @@ export function createVaultServer(options: VaultServerOptions = {}) {
     const pathname = parsedUrl.pathname;
 
     try {
+      // 0. Zero-Trust Host/IP Isolation Gate (blocks solidstate / ww2 from personal passkeys & optionally all vault routes)
+      const hostDecision = await hostGuard.evaluate(req, pathname);
+      if (!hostDecision.allowed) {
+        sendJson(res, 403, {
+          errors: [hostDecision.reason || 'Access denied by Vault host guard'],
+          clientIp: hostDecision.clientIp,
+          blockedHost: hostDecision.matchedRule || undefined
+        });
+        return;
+      }
+
       // 1. Web UI Dashboard & Password Manager
       if (method === 'GET' && (pathname === '/' || pathname === '/ui' || pathname === '/passwords')) {
         const html = renderVaultDashboardHtml();

@@ -67,6 +67,8 @@ export interface PasskeyRegisterRequest {
   userDisplayName?: string;
   challengeBase64Url?: string;
   clientDataJSONBase64Url?: string;
+  /** Optional raw 32-byte SHA-256 clientDataHash supplied by Android Credential Manager / privileged callers. */
+  clientDataHashBase64Url?: string;
   pubKeyCredParams?: Array<{ type?: string; alg: number }>;
   excludeCredentialIds?: string[];
   credPropsRequested?: boolean;
@@ -97,6 +99,8 @@ export interface PasskeyAuthenticateRequest {
   allowCredentialIds?: string[];
   challengeBase64Url?: string;
   clientDataJSONBase64Url?: string;
+  /** Optional raw 32-byte SHA-256 clientDataHash supplied by Android Credential Manager / privileged callers. */
+  clientDataHashBase64Url?: string;
 }
 
 export interface PasskeyAuthenticateResult {
@@ -257,6 +261,10 @@ export function isLoopbackWebAuthnHost(hostname: string): boolean {
  *   3. `rpId` cannot be a bare TLD / public suffix (`com`, `co.uk`, etc.).
  *   4. Origin hostname must equal `rpId` or be a subdomain (`*.rpId`).
  */
+export function isAndroidApkOrigin(rawOrigin: string): boolean {
+  return /^android:apk-key-hash:[A-Za-z0-9_-]{20,128}$/.test(rawOrigin.trim());
+}
+
 export function validateRpIdForOrigin(
   requestedRpId: string | undefined,
   rawOrigin: string
@@ -265,6 +273,33 @@ export function validateRpIdForOrigin(
   if (!trimmedOrigin) {
     throw new Error('WebAuthn origin is required');
   }
+
+  // Native Android Credential Manager apps pass `android:apk-key-hash:<sha256-base64url>`
+  // alongside an explicit Relying Party ID (e.g. `github.com`, `google.com`).
+  if (isAndroidApkOrigin(trimmedOrigin)) {
+    const effectiveRpId = String(requestedRpId || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\.+$/, '');
+    if (!effectiveRpId || /[/:?\s#\\]/.test(effectiveRpId)) {
+      throw new Error(`Android APK origin requires a valid explicit rpId, got: "${requestedRpId}"`);
+    }
+    if (!isLoopbackWebAuthnHost(effectiveRpId)) {
+      const labels = effectiveRpId.split('.');
+      if (labels.length < 2 || labels.some((l) => !l)) {
+        throw new Error(`SecurityError: rpId "${effectiveRpId}" is not a registrable domain`);
+      }
+      if (MULTI_PART_PUBLIC_SUFFIXES.has(effectiveRpId)) {
+        throw new Error(`SecurityError: rpId "${effectiveRpId}" is a public suffix`);
+      }
+    }
+    return {
+      normalizedOrigin: trimmedOrigin,
+      originHostname: effectiveRpId,
+      effectiveRpId
+    };
+  }
+
   let parsed: URL;
   try {
     parsed = new URL(trimmedOrigin);
@@ -333,8 +368,21 @@ export function resolveAndVerifyClientDataJson(options: {
   expectedType: 'webauthn.create' | 'webauthn.get';
   normalizedOrigin: string;
   clientDataJSONBase64Url?: string;
+  clientDataHashBase64Url?: string;
   challengeBase64Url?: string;
-}): { clientDataBytes: Buffer; clientDataJSONBase64Url: string } {
+}): { clientDataBytes: Buffer; clientDataJSONBase64Url: string; clientDataHash: Buffer } {
+  if (options.clientDataHashBase64Url) {
+    const hashBytes = fromBase64Url(options.clientDataHashBase64Url);
+    if (hashBytes.length !== 32) {
+      throw new Error(`Invalid clientDataHashBase64Url length: expected 32 bytes, got ${hashBytes.length}`);
+    }
+    return {
+      clientDataBytes: Buffer.alloc(0),
+      clientDataJSONBase64Url: '',
+      clientDataHash: hashBytes
+    };
+  }
+
   if (options.clientDataJSONBase64Url) {
     const clientDataBytes = fromBase64Url(options.clientDataJSONBase64Url);
     let parsed: Record<string, unknown>;
@@ -348,7 +396,7 @@ export function resolveAndVerifyClientDataJson(options: {
         `clientDataJSON type mismatch: expected "${options.expectedType}", got "${String(parsed.type)}"`
       );
     }
-    if (String(parsed.origin || '').toLowerCase() !== options.normalizedOrigin) {
+    if (String(parsed.origin || '').toLowerCase() !== options.normalizedOrigin.toLowerCase()) {
       throw new Error(
         `SecurityError: clientDataJSON origin "${String(parsed.origin)}" does not match verified origin "${options.normalizedOrigin}"`
       );
@@ -358,13 +406,14 @@ export function resolveAndVerifyClientDataJson(options: {
     }
     return {
       clientDataBytes,
-      clientDataJSONBase64Url: toBase64Url(clientDataBytes)
+      clientDataJSONBase64Url: toBase64Url(clientDataBytes),
+      clientDataHash: crypto.createHash('sha256').update(clientDataBytes).digest()
     };
   }
 
   const challenge = String(options.challengeBase64Url || '').trim();
   if (!challenge) {
-    throw new Error('Either clientDataJSONBase64Url or challengeBase64Url is required');
+    throw new Error('Either clientDataJSONBase64Url, clientDataHashBase64Url, or challengeBase64Url is required');
   }
   // Validate challenge decodes cleanly
   fromBase64Url(challenge);
@@ -377,7 +426,8 @@ export function resolveAndVerifyClientDataJson(options: {
   const clientDataBytes = Buffer.from(canonicalJson, 'utf8');
   return {
     clientDataBytes,
-    clientDataJSONBase64Url: toBase64Url(clientDataBytes)
+    clientDataJSONBase64Url: toBase64Url(clientDataBytes),
+    clientDataHash: crypto.createHash('sha256').update(clientDataBytes).digest()
   };
 }
 
@@ -500,6 +550,7 @@ export function buildPasskeyRegistration(
     expectedType: 'webauthn.create',
     normalizedOrigin,
     clientDataJSONBase64Url: req.clientDataJSONBase64Url,
+    clientDataHashBase64Url: req.clientDataHashBase64Url,
     challengeBase64Url: req.challengeBase64Url
   });
 
@@ -598,10 +649,11 @@ export function buildPasskeyAssertion(
     );
   }
 
-  const { clientDataBytes, clientDataJSONBase64Url } = resolveAndVerifyClientDataJson({
+  const { clientDataHash, clientDataJSONBase64Url } = resolveAndVerifyClientDataJson({
     expectedType: 'webauthn.get',
     normalizedOrigin,
     clientDataJSONBase64Url: req.clientDataJSONBase64Url,
+    clientDataHashBase64Url: req.clientDataHashBase64Url,
     challengeBase64Url: req.challengeBase64Url
   });
 
@@ -611,7 +663,6 @@ export function buildPasskeyAssertion(
   const signCountBuf = Buffer.alloc(4, 0);
   const authData = Buffer.concat([rpIdHash, flagsBuf, signCountBuf]);
 
-  const clientDataHash = crypto.createHash('sha256').update(clientDataBytes).digest();
   const signedPayload = Buffer.concat([authData, clientDataHash]);
 
   const privateKey = crypto.createPrivateKey({

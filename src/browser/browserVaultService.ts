@@ -24,6 +24,7 @@ import {
   StoredPasskeyRecord,
   buildPasskeyAssertion,
   buildPasskeyRegistration,
+  isAndroidApkOrigin,
   sanitizePasskeySummary,
   validateRpIdForOrigin
 } from './webauthnPasskey';
@@ -934,7 +935,9 @@ export class BrowserVaultService {
     this.ensureUnsealedOrClearCaches();
     const userId = sanitizeVaultUserId(rawUserId);
     const { normalizedOrigin, effectiveRpId } = validateRpIdForOrigin(input.rpId, input.origin);
-    const { registrableDomain } = normalizeOriginUrl(normalizedOrigin);
+    const { registrableDomain } = isAndroidApkOrigin(normalizedOrigin)
+      ? normalizeOriginUrl(`https://${effectiveRpId}`)
+      : normalizeOriginUrl(normalizedOrigin);
 
     const userMap = this.getHydratedPasskeys(rawToken, userId);
     const excludedSet = new Set(
